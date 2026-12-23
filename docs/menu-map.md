@@ -292,6 +292,7 @@ Make screen. Users look here for connecting, materials, test cuts and the cut it
 | Item | Shortcut | Source | Status | Implementation |
 | --- | --- | --- | --- | --- |
 | Send… (open the Send tab) | Ctrl+L | SS | have | app Send panel |
+| Plot now… | Ctrl+Alt+P | Fork, Windows | experimental | [Preview current page](pen-plot.md) |
 | Pen plotter… | None | Fork | experimental | [Desktop SVG driver](pen-plot.md) |
 | Connect / Rescan Devices | — | SS | missing | `stencilcraft-machine` transports (USB bulk, Bluetooth) |
 | Machine › model, firmware, status | — | SS | partial (model chooser) | `stencilcraft-machine` `Model`, status query |

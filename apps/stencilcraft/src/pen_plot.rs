@@ -3,6 +3,8 @@
 
 mod driver;
 mod geometry;
+#[cfg(windows)]
+mod quick;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -90,6 +92,8 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) open: bool,
+    #[cfg(windows)]
+    quick: quick::Preview,
     settings: Settings,
     sample: bool,
     key: Option<(u64, u64, Bed, bool)>,
@@ -116,6 +120,10 @@ fn button(ui: &mut egui::Ui, label: &'static str) -> bool {
 
 impl Panel {
     pub(super) fn busy(&self) -> bool {
+        #[cfg(windows)]
+        if self.quick.active() {
+            return true;
+        }
         self.pending.is_some()
     }
 
@@ -329,7 +337,23 @@ impl Panel {
 }
 
 impl StencilApp {
+    #[cfg(windows)]
+    pub(super) fn open_plot_preview(&mut self) {
+        if self.send.busy || self.modal_open() || self.pen_plot.busy() {
+            return;
+        }
+        self.status = self
+            .pen_plot
+            .quick
+            .show(&self.engine.doc, &mut self.picker)
+            .unwrap_or_else(|message| message);
+    }
+
     pub(super) fn pen_dialog(&mut self, ui: &mut egui::Ui) {
+        #[cfg(windows)]
+        if let Some(message) = self.pen_plot.quick.poll(ui.ctx()) {
+            self.status = message;
+        }
         if !self.pen_plot.open {
             return;
         }

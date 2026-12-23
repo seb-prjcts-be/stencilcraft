@@ -1164,6 +1164,8 @@ pub enum TopMenuAction {
     DryRun,
     #[cfg(not(target_arch = "wasm32"))]
     PenPlot,
+    #[cfg(windows)]
+    QuickPlot,
     Quit,
     /// A planned item with no command yet; its menu row is disabled.
     NotYet,
@@ -4718,6 +4720,11 @@ impl StencilApp {
             }
             return;
         }
+        #[cfg(windows)]
+        if !crate::framework::editing_text(ctx) && take_shortcut(ctx, CMD_ALT, Key::P) {
+            self.handle_menu_action(TopMenuAction::QuickPlot);
+            return;
+        }
         let mut fired_clip = false;
         let mut fired_undo = false;
         let mut fired_redo = false;
@@ -5782,10 +5789,12 @@ impl StencilApp {
             TopMenuAction::DirectSelectTool => self.active_tool = ActiveTool::DirectSelect,
             #[cfg(not(target_arch = "wasm32"))]
             TopMenuAction::PenPlot => {
-                if !self.send.busy && !self.modal_open() {
+                if !self.send.busy && !self.modal_open() && !self.pen_plot.busy() {
                     self.pen_plot.open = true;
                 }
             }
+            #[cfg(windows)]
+            TopMenuAction::QuickPlot => self.open_plot_preview(),
             TopMenuAction::DryRun => {
                 // The laser program the machine will run, not the cutter outline.
                 self.show_panel(WorkspacePanel::GcodePreview);
@@ -6902,7 +6911,7 @@ impl StencilApp {
         wake: craft_host::Wake,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
-        if self.pen_plot.open {
+        if self.pen_plot.open || self.pen_plot.busy() {
             return;
         }
         if self.send.busy || jobs.is_empty() {
@@ -9645,7 +9654,7 @@ impl eframe::App for StencilApp {
         framework::close_path(ctx, || {
             #[cfg(not(target_arch = "wasm32"))]
             if self.pen_plot.busy() {
-                self.status = i18n::t("Stop the pen sender before closing the app.");
+                self.status = i18n::t("Close the plot preview or stop the pen sender first.");
                 return framework::CloseDecision::Hold;
             }
             if self.quit_confirmed || !self.any_tab_modified() {
