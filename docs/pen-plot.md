@@ -1,0 +1,47 @@
+# Pen plotter
+
+Experimental desktop support for the UUNA TEK iDraw H A2 and related sizes.
+The fork uses the vendor's separately installed [idrawcli](https://uunatek.com/pages/uuna-tek-idraw-cli-reference).
+It does not send laser G-code. No extension, firmware or driver is bundled.
+
+## First use on Windows
+
+1. Use the test build in a separate folder. Open **Machine > Pen plotter…**.
+2. Select **A2** for the 420 × 594 mm drawing area and turn on **Use test pattern**.
+   This substitutes a 25 × 20 mm page for this job only. It leaves the document intact.
+3. For an offline check, inspect the picture. The square is 10 mm wide and the detached line is 5 mm to its right.
+4. Install the standalone CLI from [UUNA TEK downloads](https://uunatek.com/pages/downloads).
+   Choose its trusted `idrawcli.exe` with **Select idrawcli…**. The Inkscape extension alone is insufficient.
+   Check `idrawcli --help` for the model code matching your hardware and enter it in **Model code**.
+   The bed selector checks the sheet size. The driver uses its own model code.
+5. Enter the port shown for the plotter in Windows Device Manager, for example `COM5`.
+   Leave options blank to keep the vendor settings. Pen height and ordering use the installed
+   driver's values for `-u`, `-d` and `-G`. Set drawing speed in mm/min.
+6. Click **Preview with driver**. This passes `-v -g 3 -o preview.svg` without a serial port.
+   **Save driver preview…** saves the driver's SVG so you can check travel, orientation and scale.
+   Changing the settings, document or test pattern requires a new preview.
+7. For a physical test, verify that the pen holder is fitted, the origin is set, the path is clear,
+   and no other application has the port open. Check the confirmation box and click **Plot on selected port**.
+   Measure the square and check for a clean gap before trying artwork.
+
+Use the plotter's physical control to stop motion. **Stop sender** terminates the local driver
+process. Buffered moves may continue. Verify the machine before restarting. No automatic retry,
+software pause or resume is provided.
+
+## Scope
+
+- Desktop only. No network service, shell script, batch queue or remote send method is added.
+- Both orientations fit within the selected ISO area. The vendor driver handles rotation.
+- One outline pass per visible vector shape, including unassigned artwork. Hidden layers,
+  hidden contours, hidden shapes and shapes used only by guides or hidden operations are omitted.
+  Placed images and paths outside the page are rejected. There is no cut compensation or fill.
+- The in-app image shows input geometry. Only the saved driver preview contains the driver's
+  planned path information. A successful driver exit cannot certify motion or pen height.
+- The active settings stay in memory for the session. A2 is the default size. A4 through A0
+  checks are available. Model codes are not inferred from paper size.
+- Build with `cargo build --locked -p stencilcraft --bin stencilcraft`.
+  Run `cargo test --locked -p stencilcraft --bin stencilcraft pen_plot` without connecting hardware.
+
+The calibration paths are original geometry generated in Rust. This integration uses the
+[public CLI reference, v2.2.11](https://uunatek.com/pages/uuna-tek-idraw-cli-reference)
+and [A2 hardware specifications](https://nl.uunatek.com/products/idraw-h-version-pen-plotter-a2-size-handwriting-machine-xy-plotter-laser-engraver).
