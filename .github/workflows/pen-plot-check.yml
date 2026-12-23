@@ -22,6 +22,41 @@ jobs:
           echo '#[path="pen_plot/driver.rs"] mod driver;' >> driver_check.rs
           rustc --edition 2024 --test driver_check.rs -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
+      - name: Exercise a disposable driver stand-in
+        shell: bash
+        run: |
+          cd apps/stencilcraft/src
+          cat > "$RUNNER_TEMP/idrawcli" <<'STUB'
+          #!/bin/sh
+          set -eu
+          if [ "$1" = "--help" ]; then echo "test model"; exit 0; fi
+          test "$1" = "paths.svg"
+          test "$(cat paths.svg)" = "<svg></svg>"
+          case "$2" in
+            -v) test "$*" = "paths.svg -v -g 3 -o preview.svg -L 7"; cp paths.svg preview.svg ;;
+            -L) test "$*" = "paths.svg -L 7 -p COM5" || exit 101 ;;
+            *) exit 2 ;;
+          esac
+          STUB
+          chmod +x "$RUNNER_TEMP/idrawcli"
+          cat >> driver_check.rs <<'RUST'
+          use std::sync::atomic::AtomicBool;
+          use driver::{Settings, Action, Outcome};
+          #[test]
+          fn simulate_cli_without_hardware() {
+              let mut s = Settings {program: std::path::PathBuf::from(std::env::var("RUNNER_TEMP").unwrap()).join("idrawcli"),model:"7".into(),port:"COM5".into(),..Default::default()};
+              let cancel = AtomicBool::new(false);
+              let svg = "<svg></svg>";
+              assert!(matches!(driver::run(&s,Action::Help,"",&cancel),Ok(Outcome::Help(help)) if help=="test model"));
+              assert!(matches!(driver::run(&s,Action::Preview,svg,&cancel),Ok(Outcome::Preview(bytes)) if bytes==svg.as_bytes()));
+              assert!(matches!(driver::run(&s,Action::Plot,svg,&cancel),Ok(Outcome::Finished)));
+              s.port="COM6".into();
+              assert!(matches!(driver::run(&s,Action::Plot,svg,&cancel),Err(message) if message.contains("101")));
+              assert!(matches!(driver::run(&s,Action::Plot,svg,&AtomicBool::new(true)),Err(message) if message.contains("Cancelled")));
+          }
+          RUST
+          rustc --edition 2024 --test driver_check.rs -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check" simulate_cli
       - name: Format pen modules
         if: always()
         shell: bash

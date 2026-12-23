@@ -36,10 +36,14 @@ pub(super) fn outlines(source: &Document, bed: Bed) -> Result<Document, String> 
     source.validate().map_err(|e| e.to_string())?;
     let (w, h) = (source.board.width_mm, source.board.height_mm);
     if !bed.fits(w, h) {
-        return Err(t("The page exceeds the selected bed. Resize the page before plotting."));
+        return Err(t(
+            "The page exceeds the selected bed. Resize the page before plotting.",
+        ));
     }
     if !source.images.is_empty() {
-        return Err(t("Trace placed images and remove the originals before plotting."));
+        return Err(t(
+            "Trace placed images and remove the originals before plotting.",
+        ));
     }
     let mut hidden = BTreeSet::new();
     let mut visible = BTreeSet::new();
@@ -79,11 +83,15 @@ pub(super) fn outlines(source: &Document, bed: Bed) -> Result<Document, String> 
         }
         points = points.saturating_add(path.elements().len());
         if points > 2_000_000 {
-            return Err(t("Too many path elements. Split this plot into smaller jobs."));
+            return Err(t(
+                "Too many path elements. Split this plot into smaller jobs.",
+            ));
         }
         let b = path.bounding_box();
         if !path.is_finite() || b.x0 < 0.0 || b.y0 < 0.0 || b.x1 > w || b.y1 > h {
-            return Err(t("Move every visible path fully inside the page before plotting."));
+            return Err(t(
+                "Move every visible path fully inside the page before plotting.",
+            ));
         }
         doc.shapes.push(Shape {
             id,
@@ -98,7 +106,10 @@ pub(super) fn outlines(source: &Document, bed: Bed) -> Result<Document, String> 
         return Err(t("There are no visible pen paths on the page."));
     }
     let members: Vec<_> = doc.shapes().map(|shape| shape.id).collect();
-    let layer = doc.layers.first_mut().ok_or_else(|| t("Missing plot layer."))?;
+    let layer = doc
+        .layers
+        .first_mut()
+        .ok_or_else(|| t("Missing plot layer."))?;
     layer.members.clone_from(&members);
     doc.operations.push(Operation {
         id: 1,

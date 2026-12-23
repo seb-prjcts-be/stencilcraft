@@ -12,7 +12,8 @@ It does not send laser G-code. No extension, firmware or driver is bundled.
 3. For an offline check, inspect the picture. The square is 10 mm wide and the detached line is 5 mm to its right.
 4. Install the standalone CLI from [UUNA TEK downloads](https://uunatek.com/pages/downloads).
    Choose its trusted `idrawcli.exe` with **Select idrawcli…**. The Inkscape extension alone is insufficient.
-   Check `idrawcli --help` for the model code matching your hardware and enter it in **Model code**.
+   Choose **Show model codes and driver help** to read `idrawcli --help` inside StencilCraft.
+   Enter the code matching your machine in **Model code**.
    The bed selector checks the sheet size. The driver uses its own model code.
 5. Enter the port shown for the plotter in Windows Device Manager, for example `COM5`.
    Leave options blank to keep the vendor settings. Pen height and ordering use the installed

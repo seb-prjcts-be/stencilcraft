@@ -20,7 +20,7 @@ use craft_ui::text::TextField;
 use eframe::egui;
 use stencilcraft_doc::Document;
 
-use self::driver::{Action, Bed, Settings};
+use self::driver::{Action, Bed, Outcome, Settings};
 use crate::StencilApp;
 use crate::i18n::t;
 use crate::pickers::Picker;
@@ -47,35 +47,42 @@ impl Page {
         Ok(Self {
             svg: svg.into(),
             texture,
-            caption: format!("{w:.2} × {h:.2} mm · {} {}", doc.shape_count(), t("visible shapes")),
+            caption: format!(
+                "{w:.2} × {h:.2} mm · {} {}",
+                doc.shape_count(),
+                t("visible shapes")
+            ),
         })
     }
 
     fn show(&self, ui: &mut egui::Ui) {
         Text::new(self.caption.clone()).show(ui);
-        Stack::new().room_height(185.0).fill_width().show(ui, |ui, _| {
-            let size = self.texture.size_vec2();
-            Picture::painter(
-                t("Pen paths on the page"),
-                craft_ui::list::ThumbAspect::from_ratio(size.x / size.y),
-                |cx, rect| {
-                    cx.with_draw(|draw| {
-                        draw.texture(
-                            rect,
-                            self.texture.id(),
-                            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                        );
-                    });
-                },
-            )
-            .extent(PictureSize::FitCentred)
-            .show(ui);
-        });
+        Stack::new()
+            .room_height(185.0)
+            .fill_width()
+            .show(ui, |ui, _| {
+                let size = self.texture.size_vec2();
+                Picture::painter(
+                    t("Pen paths on the page"),
+                    craft_ui::list::ThumbAspect::from_ratio(size.x / size.y),
+                    |cx, rect| {
+                        cx.with_draw(|draw| {
+                            draw.texture(
+                                rect,
+                                self.texture.id(),
+                                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                            );
+                        });
+                    },
+                )
+                .extent(PictureSize::FitCentred)
+                .show(ui);
+            });
     }
 }
 
 struct Pending {
-    result: Receiver<Result<Option<Vec<u8>>, String>>,
+    result: Receiver<Result<Outcome, String>>,
     cancel: Arc<AtomicBool>,
     action: Action,
 }
@@ -91,12 +98,15 @@ pub(super) struct Panel {
     confirmed: bool,
     pending: Option<Pending>,
     message: String,
+    help: String,
 }
 
 fn field(ui: &mut egui::Ui, label: &'static str, text: &mut String) {
     Row::new().show(ui, |ui, _| {
         Text::new(t(label)).show(ui);
-        let _ = TextField::new(t(label), Bind::bound(text)).id_salt(label).show(ui);
+        let _ = TextField::new(t(label), Bind::bound(text))
+            .id_salt(label)
+            .show(ui);
     });
 }
 
@@ -128,8 +138,13 @@ impl Panel {
         let _ = Select::new(t("Drawing area"), Bind::bound(&mut s.bed), &beds)
             .id_salt("plot-bed")
             .show(ui);
+        if before.bed != s.bed {
+            s.model.clear();
+        }
         let _ = Checkbox::new(Bind::bound(&mut self.sample))
-            .label(t("Use test pattern instead of artwork (10 mm square and separate line)"))
+            .label(t(
+                "Use test pattern instead of artwork (10 mm square and separate line)",
+            ))
             .id_salt("pen-test")
             .show(ui);
         if button(ui, "Select idrawcli…") {
@@ -145,9 +160,26 @@ impl Panel {
         if !s.program.as_os_str().is_empty() {
             Text::new(s.program.display().to_string()).show(ui);
         }
+        if before.program != s.program {
+            self.help.clear();
+            s.model.clear();
+        }
+        if !self.help.is_empty() {
+            Stack::new()
+                .id_salt("plot-help")
+                .room_height(140.0)
+                .fill_width()
+                .scroll(craft_ui::contract::Scroll::vertical())
+                .show(ui, |ui, _| {
+                    Text::new(self.help.clone()).show(ui);
+                });
+        }
         field(ui, "Model code (-L) from idrawcli --help", &mut s.model);
         field(ui, "Serial port for plotting", &mut s.port);
-        Text::new(t("Optional settings. Blank fields use the driver defaults.")).show(ui);
+        Text::new(t(
+            "Optional settings. Blank fields use the driver defaults.",
+        ))
+        .show(ui);
         field(ui, "Drawing speed (mm/min)", &mut s.speed);
         field(ui, "Pen up (-u)", &mut s.up);
         field(ui, "Pen down (-d)", &mut s.down);
@@ -161,11 +193,12 @@ impl Panel {
         if self.busy() || (action == Action::Plot && (!self.confirmed || self.checked.is_none())) {
             return Err(t("Preview the job and confirm the pen and port first."));
         }
-        let Some(Ok(page)) = &self.page else {
-            return Err(t("Prepare a valid page first."));
-        };
         self.settings.validate(action)?;
-        let svg = Arc::clone(&page.svg);
+        let svg = match (&self.page, action) {
+            (_, Action::Help) => Arc::from(""),
+            (Some(Ok(page)), _) => Arc::clone(&page.svg),
+            _ => return Err(t("Prepare a valid page first.")),
+        };
         let settings = self.settings.clone();
         let wake = crate::framework::root_wake(ctx);
         let (tx, result) = mpsc::channel();
@@ -179,7 +212,11 @@ impl Panel {
                 wake.wake();
             })
             .map_err(|e| e.to_string())?;
-        self.pending = Some(Pending { result, cancel, action });
+        self.pending = Some(Pending {
+            result,
+            cancel,
+            action,
+        });
         Ok(())
     }
 
@@ -194,28 +231,44 @@ impl Panel {
         };
         self.pending = None;
         self.message = match outcome {
-            Ok(Some(bytes)) => {
+            Ok(Outcome::Help(help)) => {
+                self.help = help;
+                t("Driver help loaded. Check the model code for your plotter.")
+            }
+            Ok(Outcome::Preview(bytes)) => {
                 self.checked = Some(bytes);
                 t("Driver preview ready. No motion requested.")
             }
-            Ok(None) => t("The driver finished. Check the paper and pen before another plot."),
+            Ok(Outcome::Finished) => t("The driver finished. Check the paper and pen before another plot."),
             Err(message) => message,
         };
     }
 
-    fn body(&mut self, ui: &mut egui::Ui, engine: &stencilcraft_engine::Engine, picker: &mut Picker) {
+    fn body(
+        &mut self,
+        ui: &mut egui::Ui,
+        engine: &stencilcraft_engine::Engine,
+        picker: &mut Picker,
+    ) {
         if let Some(job) = &self.pending {
             Text::new(t(match job.action {
+                Action::Help => "Reading driver help…",
                 Action::Preview => "Generating driver preview…",
                 Action::Plot => "Plotting. Use the physical stop button to halt motion.",
-            })).show(ui);
+            }))
+            .show(ui);
             if button(ui, "Stop sender") {
                 job.cancel.store(true, Ordering::Release);
             }
             return;
         }
         self.inputs(ui, picker);
-        let key = (engine.instance_id(), engine.revision(), self.settings.bed, self.sample);
+        let key = (
+            engine.instance_id(),
+            engine.revision(),
+            self.settings.bed,
+            self.sample,
+        );
         if self.key != Some(key) {
             self.invalidate();
             self.key = Some(key);
@@ -225,6 +278,18 @@ impl Panel {
                 Page::new(ui.ctx(), &engine.doc, self.settings.bed)
             });
         }
+        if self.help.is_empty() {
+            if button(ui, "Show model codes and driver help")
+                && let Err(e) = self.start(Action::Help, ui.ctx())
+            {
+                self.message = e;
+            }
+        } else if button(ui, "Hide driver help") {
+            self.help.clear();
+        }
+        if !self.message.is_empty() {
+            Text::new(self.message.clone()).show(ui);
+        }
         match &self.page {
             Some(Ok(page)) => page.show(ui),
             Some(Err(message)) => {
@@ -233,11 +298,10 @@ impl Panel {
             }
             None => return,
         }
-        if button(ui, "Preview with driver") && let Err(e) = self.start(Action::Preview, ui.ctx()) {
+        if button(ui, "Preview with driver")
+            && let Err(e) = self.start(Action::Preview, ui.ctx())
+        {
             self.message = e;
-        }
-        if !self.message.is_empty() {
-            Text::new(self.message.clone()).show(ui);
         }
         if let Some(bytes) = &self.checked {
             if button(ui, "Save driver preview…")
@@ -247,10 +311,13 @@ impl Panel {
                 self.message = e.to_string();
             }
             let _ = Checkbox::new(Bind::bound(&mut self.confirmed))
-                .label(t("I checked the preview, model, bed and port. The pen is fitted."))
+                .label(t(
+                    "I checked the preview, model, bed and port. The pen is fitted.",
+                ))
                 .id_salt("plot-verified")
                 .show(ui);
-            if self.confirmed && button(ui, "Plot on selected port")
+            if self.confirmed
+                && button(ui, "Plot on selected port")
                 && let Err(e) = self.start(Action::Plot, ui.ctx())
             {
                 self.message = e;
@@ -279,10 +346,13 @@ impl StencilApp {
         if !panel.message.is_empty() {
             self.status.clone_from(&panel.message);
         }
-        if !panel.busy() && (!open || shown.output.closed.is_some() || shown.output.picked.is_some()) {
+        if !panel.busy()
+            && (!open || shown.output.closed.is_some() || shown.output.picked.is_some())
+        {
             panel.open = false;
             panel.invalidate();
             panel.page = None;
+            panel.help.clear();
             panel.key = None;
             panel.sample = false;
         }
@@ -305,7 +375,10 @@ mod tests {
         let bounds = shape.bounds().unwrap();
         assert!((bounds.width() - 15.0).abs() < 0.01);
         assert!((bounds.height() - 10.0).abs() < 0.01);
-        let lifts = shape.path.elements().iter()
+        let lifts = shape
+            .path
+            .elements()
+            .iter()
             .filter(|element| matches!(element, kurbo::PathEl::MoveTo(_)))
             .count();
         assert_eq!(lifts, 2);
@@ -337,7 +410,11 @@ mod tests {
         h.run_steps(8);
         let panel = &h.state().pen_plot;
         assert!(matches!(panel.page.as_ref(), Some(Ok(_))));
-        assert!(h.get_by_label_contains("25.00 × 20.00 mm").rect().is_positive());
+        assert!(
+            h.get_by_label_contains("25.00 × 20.00 mm")
+                .rect()
+                .is_positive()
+        );
         assert!(!panel.busy() && panel.checked.is_none());
     }
 
@@ -358,7 +435,11 @@ mod tests {
         };
         panel.invalidate();
         assert!(!panel.confirmed && panel.checked.is_none());
-        assert!(panel.start(Action::Plot, &eframe::egui::Context::default()).is_err());
+        assert!(
+            panel
+                .start(Action::Plot, &eframe::egui::Context::default())
+                .is_err()
+        );
         assert!(!panel.busy());
     }
 }

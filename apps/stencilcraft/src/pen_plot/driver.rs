@@ -49,19 +49,32 @@ pub(super) struct Settings {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
+    Help,
     Preview,
     Plot,
 }
 
+pub(super) enum Outcome {
+    Help(String),
+    Preview(Vec<u8>),
+    Finished,
+}
+
 impl Settings {
     fn arguments(&self, action: Action) -> Result<Vec<String>, String> {
+        if action == Action::Help {
+            return Ok(vec!["--help".to_owned()]);
+        }
         let mut args = vec![String::from("paths.svg")];
         if action == Action::Preview {
             args.extend(["-v", "-g", "3", "-o", "preview.svg"].map(String::from));
         }
         let model = self.model.trim();
-        if model.is_empty() || model.len() > 12 || !model.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return Err(t("Enter the model code listed by idrawcli --help for this bed."));
+        if model.is_empty() || model.len() > 12 || !model.bytes().all(|b| b.is_ascii_alphanumeric())
+        {
+            return Err(t(
+                "Enter the model code listed by idrawcli --help for this bed.",
+            ));
         }
         args.extend(["-L".to_owned(), model.to_owned()]);
         for (flag, value) in [
@@ -77,7 +90,12 @@ impl Settings {
             if value.len() > 9 || !value.bytes().all(|b| b.is_ascii_digit()) {
                 return Err(t("Use whole numbers or leave the driver settings blank."));
             }
-            if flag == "-s" && value.parse::<u32>().ok().is_none_or(|v| v == 0 || v > 12000) {
+            if flag == "-s"
+                && value
+                    .parse::<u32>()
+                    .ok()
+                    .is_none_or(|v| v == 0 || v > 12000)
+            {
                 return Err(t("Enter a drawing speed from 1 to 12000 mm/min."));
             }
             args.extend([flag.to_owned(), value.to_owned()]);
@@ -89,12 +107,18 @@ impl Settings {
                 .strip_prefix("COM")
                 .and_then(|n| n.parse::<u16>().ok())
                 .is_some_and(|n| n > 0);
-            let serial = port.starts_with("/dev/tty") || port.starts_with("/dev/cu.");
+            let serial = port.strip_prefix("/dev/").is_some_and(|name| {
+                (name.starts_with("tty") || name.starts_with("cu.")) && !name.contains('/')
+            });
             if !(com || serial)
                 || port.len() > 128
-                || !port.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+                || !port
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
             {
-                return Err(t("Choose a specific serial port, for example COM5 or /dev/ttyUSB0."));
+                return Err(t(
+                    "Choose a specific serial port, for example COM5 or /dev/ttyUSB0.",
+                ));
             }
             args.extend(["-p".to_owned(), port.to_owned()]);
         }
@@ -102,9 +126,17 @@ impl Settings {
     }
 
     pub(super) fn validate(&self, action: Action) -> Result<(), String> {
-        let expected = if cfg!(windows) { "idrawcli.exe" } else { "idrawcli" };
+        let expected = if cfg!(windows) {
+            "idrawcli.exe"
+        } else {
+            "idrawcli"
+        };
         if !self.program.is_absolute()
-            || !self.program.file_name().and_then(|v| v.to_str()).is_some_and(|v| v.eq_ignore_ascii_case(expected))
+            || !self
+                .program
+                .file_name()
+                .and_then(|v| v.to_str())
+                .is_some_and(|v| v.eq_ignore_ascii_case(expected))
             || !self.program.is_file()
         {
             return Err(t("Select the installed idrawcli executable from UUNA TEK."));
@@ -149,10 +181,10 @@ impl Drop for Folder {
     }
 }
 
-fn diagnostic(path: &Path) -> String {
+fn diagnostic(path: &Path, limit: u64) -> String {
     let mut message = Vec::new();
     if let Ok(file) = fs::File::open(path) {
-        let _ = file.take(2048).read_to_end(&mut message);
+        let _ = file.take(limit).read_to_end(&mut message);
     }
     String::from_utf8_lossy(&message).trim().to_owned()
 }
@@ -162,18 +194,23 @@ pub(super) fn run(
     action: Action,
     svg: &str,
     cancelled: &AtomicBool,
-) -> Result<Option<Vec<u8>>, String> {
+) -> Result<Outcome, String> {
     settings.validate(action)?;
     let dir = Folder::new().map_err(|e| e.to_string())?;
     let log = dir.0.join("driver.log");
     let err = fs::File::create_new(&log).map_err(|e| e.to_string())?;
-    fs::write(dir.0.join("paths.svg"), svg).map_err(|e| e.to_string())?;
+    let stdout = if action == Action::Help {
+        Stdio::from(err.try_clone().map_err(|e| e.to_string())?)
+    } else {
+        fs::write(dir.0.join("paths.svg"), svg).map_err(|e| e.to_string())?;
+        Stdio::null()
+    };
     let mut command = Command::new(&settings.program);
     command
         .current_dir(&dir.0)
         .args(settings.arguments(action)?)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(stdout)
         .stderr(err);
     #[cfg(windows)]
     {
@@ -184,6 +221,7 @@ pub(super) fn run(
         return Err(t("Cancelled before starting the driver."));
     }
     let mut child = command.spawn().map_err(|e| e.to_string())?;
+    drop(command);
     let start = std::time::Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -196,12 +234,12 @@ pub(super) fn run(
             }
         }
         if cancelled.load(Ordering::Acquire)
-            || (action == Action::Preview && start.elapsed() > Duration::from_secs(120))
+            || (action != Action::Plot && start.elapsed() > Duration::from_secs(120))
         {
             let _ = child.kill();
             let _ = child.wait();
             return Err(t(match action {
-                Action::Preview => "Preview cancelled or timed out.",
+                Action::Help | Action::Preview => "Driver request cancelled or timed out.",
                 Action::Plot => "Sender stopped. Check the machine for remaining motion.",
             }));
         }
@@ -215,19 +253,23 @@ pub(super) fn run(
             Some(2) => "Check the driver options and model code.",
             _ => "The pen driver failed.",
         };
-        return Err(format!("{} ({status}) {}", t(reason), diagnostic(&log)));
+        return Err(format!("{} ({status}) {}", t(reason), diagnostic(&log, 2048)));
     }
-    if action == Action::Plot {
-        return Ok(None);
+    match action {
+        Action::Help => return Ok(Outcome::Help(diagnostic(&log, 65536))),
+        Action::Plot => return Ok(Outcome::Finished),
+        Action::Preview => {}
     }
     let file = fs::File::open(dir.0.join("preview.svg")).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     const LIMIT: u64 = 32 * 1024 * 1024;
-    file.take(LIMIT + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > LIMIT || !bytes.windows(4).any(|s| s == b"<svg") {
         return Err(t("Missing, oversized or invalid driver preview."));
     }
-    Ok(Some(bytes))
+    Ok(Outcome::Preview(bytes))
 }
 
 #[cfg(test)]
@@ -270,10 +312,22 @@ mod tests {
         let plot = settings.arguments(Action::Plot).unwrap();
         assert!(!plot.iter().any(|a| a == "-v" || a == "-o"));
         assert!(plot.ends_with(&["-p".to_owned(), "COM5".to_owned()]));
-        for pair in [["-s", "1200"], ["-L", "7"], ["-u", "8"], ["-d", "2"], ["-G", "1"]] {
+        for pair in [
+            ["-s", "1200"],
+            ["-L", "7"],
+            ["-u", "8"],
+            ["-d", "2"],
+            ["-G", "1"],
+        ] {
             assert!(preview.windows(2).any(|p| p == pair));
             assert!(plot.windows(2).any(|p| p == pair));
         }
+    }
+
+    #[test]
+    fn help_has_no_input_or_output_job() {
+        let settings = Settings::default();
+        assert_eq!(settings.arguments(Action::Help).unwrap(), ["--help"]);
     }
 
     #[test]
