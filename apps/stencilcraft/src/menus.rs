@@ -1609,6 +1609,8 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
                 .into(),
             item("Page Setup…", A::ShowPanel(P::PageSetup)).into(),
             SEP,
+            #[cfg(not(target_arch = "wasm32"))]
+            when("Pen plotter…", A::PenPlot, !app.send.busy),
             when("Dry Run (G-code)", A::DryRun, has_work),
             item("Export G-code for Laser…", A::ExportGcode).into(),
         ];
@@ -1636,6 +1638,8 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
                 send_mode(app, "By Layer", crate::send_modes::SendMode::Layer),
             ],
         ),
+        #[cfg(not(target_arch = "wasm32"))]
+        when("Pen plotter…", A::PenPlot, !app.send.busy),
         item("Tool Holders…", A::ShowSend).into(),
         item("Material Settings…", A::ShowSend).into(),
         item("Mat Preview", A::ToggleMatPreview)

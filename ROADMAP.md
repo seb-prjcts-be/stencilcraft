@@ -102,6 +102,10 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-23 · Fork experiment. [Pen plotter](docs/pen-plot.md) adds a native desktop
+  dialog with a local outline preview, a calibration pattern, driver preview and a
+  separate serial plotting step. Physical testing is pending.
+
 - 2026-12-22 — Tiled export no longer leaves geometry out silently (#334): tiling covers
   the page, so shapes that extend past it are on no sheet, and the desktop status line,
   `run --tile-sheet`, `tile-preview`, `tile.run` and `tile.preview` now warn with the number
