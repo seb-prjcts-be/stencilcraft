@@ -102,6 +102,9 @@ Completed items should be marked here only when behavior is usable end-to-end.
 
 ## Progress log
 
+- 2026-12-23 · [Plot now](docs/pen-plot.md) opens a Windows preview of the current
+  page, including unsaved edits. Only the local preview app can start a pen job.
+
 - 2026-12-23 · Fork experiment. [Pen plotter](docs/pen-plot.md) adds a native desktop
   dialog with a local outline preview, a calibration pattern, driver preview and a
   separate serial plotting step. Physical testing is pending.

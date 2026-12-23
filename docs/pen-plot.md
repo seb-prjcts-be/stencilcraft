@@ -4,7 +4,26 @@ Experimental desktop support for the UUNA TEK iDraw H A2 and related sizes.
 The fork uses the vendor's separately installed [idrawcli](https://uunatek.com/pages/uuna-tek-idraw-cli-reference).
 It does not send laser G-code. No extension, firmware or driver is bundled.
 
-## First use on Windows
+## Plot now on Windows
+
+Open a drawing and use **Machine > Plot now…** or **Ctrl+Alt+P**.
+On first use in a session, select your installed PlotNu.exe companion.
+It is a separate local application and is not included in this repository or the Windows test build.
+Use **Plot nu** there to draw the preview once. The editor shortcut only opens a preview.
+Closing the preview releases the temporary page. Open a new preview after an edit.
+
+This command exports the current visible paths in millimetres, including unsaved edits.
+The page must fit A2 in either orientation. No save dialog, serial settings or copying
+between applications is needed. The editor calls the selected program directly with
+`--snapshot` and an absolute path to the temporary SVG. The helper must stay open
+until the user closes the preview. Neither a device command nor a scheduled job is
+part of the file. The editor waits for the helper to exit before allowing another job.
+
+The separate **Pen plotter…** dialog below uses the standard iDraw CLI. Its manual
+settings are for a compatible DrawCore controller. For EBB firmware, use the companion
+with the matching H SE driver. Never choose a controller solely by paper size.
+
+## Standard CLI on Windows
 
 1. Unzip the test build into a new writable folder and keep `portable.txt` next to
    `StencilCraft-Pen-Test.exe`. Launch it there. Open **Machine > Pen plotter…**.

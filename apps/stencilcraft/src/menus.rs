@@ -1598,6 +1598,14 @@ fn send_mode(app: &StencilApp, label: &str, mode: crate::send_modes::SendMode) -
         .into()
 }
 
+#[cfg(windows)]
+fn plot_now(app: &StencilApp) -> MenuEntry<A> {
+    item("Plot now…", A::QuickPlot)
+        .shortcut(Chord::new(CMD_ALT, Key::P))
+        .enabled(!app.send.busy && !app.pen_plot.busy())
+        .into()
+}
+
 fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
     let caps = crate::machine_catalog::caps(app.send.model);
     let direct = caps.is_some_and(crate::machine_catalog::direct);
@@ -1609,8 +1617,14 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
                 .into(),
             item("Page Setup…", A::ShowPanel(P::PageSetup)).into(),
             SEP,
+            #[cfg(windows)]
+            plot_now(app),
             #[cfg(not(target_arch = "wasm32"))]
-            when("Pen plotter…", A::PenPlot, !app.send.busy),
+            when(
+                "Pen plotter…",
+                A::PenPlot,
+                !app.send.busy && !app.pen_plot.busy(),
+            ),
             when("Dry Run (G-code)", A::DryRun, has_work),
             item("Export G-code for Laser…", A::ExportGcode).into(),
         ];
@@ -1638,8 +1652,14 @@ fn machine(app: &StencilApp) -> Vec<MenuEntry<A>> {
                 send_mode(app, "By Layer", crate::send_modes::SendMode::Layer),
             ],
         ),
+        #[cfg(windows)]
+        plot_now(app),
         #[cfg(not(target_arch = "wasm32"))]
-        when("Pen plotter…", A::PenPlot, !app.send.busy),
+        when(
+            "Pen plotter…",
+            A::PenPlot,
+            !app.send.busy && !app.pen_plot.busy(),
+        ),
         item("Tool Holders…", A::ShowSend).into(),
         item("Material Settings…", A::ShowSend).into(),
         item("Mat Preview", A::ToggleMatPreview)
