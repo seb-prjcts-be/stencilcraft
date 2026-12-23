@@ -234,6 +234,11 @@ CLI:
   writes the stream; `--device usb[:BUS-ADDR]` or `--device /dev/ttyUSB0` performs
   the real send (the deliberate step; build with the matching feature).
 
+## Pen plotting
+
+The desktop Machine menu also offers a [pen plotter](pen-plot.md) dialog.
+It uses an external SVG driver and keeps its settings separate from cutter profiles.
+
 ## Desktop preparation profiles
 
 New Document, Page Setup, and Make select built-in profiles by their stable registry IDs.
