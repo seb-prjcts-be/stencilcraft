@@ -6,12 +6,17 @@ It does not send laser G-code. No extension, firmware or driver is bundled.
 
 ## First use on Windows
 
-1. Use the test build in a separate folder. Open **Machine > Pen plotter…**.
+1. Unzip the test build into a new writable folder and keep `portable.txt` next to
+   `StencilCraft-Pen-Test.exe`. Launch it there. Open **Machine > Pen plotter…**.
+   A system-wide `STENCILCRAFT_CONFIG_DIR` setting takes precedence over portable mode.
 2. Select **A2** for the 420 × 594 mm drawing area and turn on **Use test pattern**.
    This substitutes a 25 × 20 mm page for this job only. It leaves the document intact.
 3. For an offline check, inspect the picture. The square is 10 mm wide and the detached line is 5 mm to its right.
 4. Install the standalone CLI from [UUNA TEK downloads](https://uunatek.com/pages/downloads).
-   Choose its trusted `idrawcli.exe` with **Select idrawcli…**. The Inkscape extension alone is insufficient.
+   Choose its trusted `idrawcli.exe` with **Select idrawcli or Python…**.
+   For a Python installation, select the virtual environment’s `python.exe` with the
+   vendor module installed. The app uses `-I -m idrawcli` in that case, so a module
+   installed only in a user site directory will not be found. The Inkscape extension alone is insufficient.
    Choose **Show model codes and driver help** to read `idrawcli --help` inside StencilCraft.
    Enter the code matching your machine in **Model code**.
    The bed selector checks the sheet size. The driver uses its own model code.

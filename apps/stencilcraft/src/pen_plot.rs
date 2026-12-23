@@ -147,9 +147,9 @@ impl Panel {
             ))
             .id_salt("pen-test")
             .show(ui);
-        if button(ui, "Select idrawcli…") {
+        if button(ui, "Select idrawcli or Python…") {
             let picked = if cfg!(windows) {
-                picker.open(&[("idrawcli", &["exe"])])
+                picker.open(&[("idrawcli / Python", &["exe"])])
             } else {
                 picker.open(&[])
             };
@@ -239,7 +239,9 @@ impl Panel {
                 self.checked = Some(bytes);
                 t("Driver preview ready. No motion requested.")
             }
-            Ok(Outcome::Finished) => t("The driver finished. Check the paper and pen before another plot."),
+            Ok(Outcome::Finished) => {
+                t("The driver finished. Check the paper and pen before another plot.")
+            }
             Err(message) => message,
         };
     }

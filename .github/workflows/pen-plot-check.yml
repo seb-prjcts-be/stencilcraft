@@ -39,6 +39,13 @@ jobs:
           esac
           STUB
           chmod +x "$RUNNER_TEMP/idrawcli"
+          cat > "$RUNNER_TEMP/python3" <<'STUB'
+          #!/bin/sh
+          test "$1 $2 $3" = "-I -m idrawcli" || exit 2
+          shift 3
+          exec "$RUNNER_TEMP/idrawcli" "$@"
+          STUB
+          chmod +x "$RUNNER_TEMP/python3"
           cat >> driver_check.rs <<'RUST'
           use std::sync::atomic::AtomicBool;
           use driver::{Settings, Action, Outcome};
@@ -50,6 +57,8 @@ jobs:
               assert!(matches!(driver::run(&s,Action::Help,"",&cancel),Ok(Outcome::Help(help)) if help=="test model"));
               assert!(matches!(driver::run(&s,Action::Preview,svg,&cancel),Ok(Outcome::Preview(bytes)) if bytes==svg.as_bytes()));
               assert!(matches!(driver::run(&s,Action::Plot,svg,&cancel),Ok(Outcome::Finished)));
+              s.program.set_file_name("python3");
+              assert!(matches!(driver::run(&s,Action::Preview,svg,&cancel),Ok(Outcome::Preview(bytes)) if bytes==svg.as_bytes()));
               s.port="COM6".into();
               assert!(matches!(driver::run(&s,Action::Plot,svg,&cancel),Err(message) if message.contains("101")));
               assert!(matches!(driver::run(&s,Action::Plot,svg,&AtomicBool::new(true)),Err(message) if message.contains("Cancelled")));

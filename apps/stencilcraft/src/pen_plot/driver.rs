@@ -125,22 +125,29 @@ impl Settings {
         Ok(args)
     }
 
-    pub(super) fn validate(&self, action: Action) -> Result<(), String> {
-        let expected = if cfg!(windows) {
-            "idrawcli.exe"
-        } else {
-            "idrawcli"
-        };
-        if !self.program.is_absolute()
-            || !self
-                .program
-                .file_name()
-                .and_then(|v| v.to_str())
-                .is_some_and(|v| v.eq_ignore_ascii_case(expected))
-            || !self.program.is_file()
-        {
-            return Err(t("Select the installed idrawcli executable from UUNA TEK."));
+    fn launcher(&self) -> Result<Command, String> {
+        let name = self
+            .program
+            .file_name()
+            .and_then(|v| v.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let mut command = Command::new(&self.program);
+        if self.program.is_absolute() && self.program.is_file() {
+            match name.as_str() {
+                "idrawcli" | "idrawcli.exe" => return Ok(command),
+                "python.exe" | "python" | "python3" => {
+                    command.args(["-I", "-m", "idrawcli"]);
+                    return Ok(command);
+                }
+                _ => {}
+            }
         }
+        Err(t("Select idrawcli or the Python installation containing it."))
+    }
+
+    pub(super) fn validate(&self, action: Action) -> Result<(), String> {
+        self.launcher()?;
         self.arguments(action).map(|_| ())
     }
 }
@@ -195,7 +202,7 @@ pub(super) fn run(
     svg: &str,
     cancelled: &AtomicBool,
 ) -> Result<Outcome, String> {
-    settings.validate(action)?;
+    let mut command = settings.launcher()?;
     let dir = Folder::new().map_err(|e| e.to_string())?;
     let log = dir.0.join("driver.log");
     let err = fs::File::create_new(&log).map_err(|e| e.to_string())?;
@@ -205,7 +212,6 @@ pub(super) fn run(
         fs::write(dir.0.join("paths.svg"), svg).map_err(|e| e.to_string())?;
         Stdio::null()
     };
-    let mut command = Command::new(&settings.program);
     command
         .current_dir(&dir.0)
         .args(settings.arguments(action)?)
@@ -253,7 +259,11 @@ pub(super) fn run(
             Some(2) => "Check the driver options and model code.",
             _ => "The pen driver failed.",
         };
-        return Err(format!("{} ({status}) {}", t(reason), diagnostic(&log, 2048)));
+        return Err(format!(
+            "{} ({status}) {}",
+            t(reason),
+            diagnostic(&log, 2048)
+        ));
     }
     match action {
         Action::Help => return Ok(Outcome::Help(diagnostic(&log, 65536))),
