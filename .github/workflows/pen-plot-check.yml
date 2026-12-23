@@ -1,4 +1,4 @@
-name: Pen plotter driver checks
+name: Pen plotter Windows test
 on:
   push:
     branches: [build/idraw-windows]
@@ -66,11 +66,61 @@ jobs:
           RUST
           rustc --edition 2024 --test driver_check.rs -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check" simulate_cli
-      - name: Format pen modules
-        if: always()
+  desktop:
+    if: github.repository == 'seb-prjcts-be/stencilcraft'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Configure test profile
         shell: bash
         run: |
-          rustfmt --edition 2024 apps/stencilcraft/src/pen_plot.rs
-          echo FORMAT_START
-          git diff -- apps/stencilcraft/src/pen_plot.rs apps/stencilcraft/src/pen_plot/
-          echo FORMAT_END
+          rustup default stable
+          rustc --version
+          printf '\n[profile.dev.package."*"]\nopt-level = 0\n' >> .cargo/config.toml
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target/debug
+          key: pen-windows-${{ hashFiles('Cargo.lock') }}-v1
+      - name: Check formatting
+        id: format
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+      - name: Build Windows desktop
+        run: cargo build --locked -p stencilcraft --bin stencilcraft
+      - name: Test pen workflow without hardware
+        run: cargo test --locked -p stencilcraft --bin stencilcraft pen_plot -- --nocapture
+      - name: Check layers
+        run: cargo xtask layers
+      - name: Assemble portable test folder
+        run: |
+          New-Item -ItemType Directory -Path PenTest | Out-Null
+          Copy-Item -LiteralPath 'target/debug/stencilcraft.exe' -Destination 'PenTest/StencilCraft-Pen-Test.exe'
+          Copy-Item -LiteralPath 'packaging/windows/portable.txt','docs/pen-plot.md','LICENSE-APACHE','LICENSE-MIT','NOTICE','ASSETS.md' -Destination PenTest
+          $exe = (Resolve-Path 'PenTest/StencilCraft-Pen-Test.exe').Path
+          $check = Start-Process -FilePath $exe -ArgumentList '--version' -WindowStyle Hidden -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Version check failed" }
+          Get-ChildItem -LiteralPath PenTest
+      - name: Save portable test build
+        if: hashFiles('apps/stencilcraft/src/pen_plot.rs') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: StencilCraft-pen-test-windows-x64
+          path: PenTest/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Require clean formatting
+        if: steps.format.outcome == 'failure'
+        run: exit 1

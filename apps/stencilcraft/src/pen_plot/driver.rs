@@ -143,7 +143,9 @@ impl Settings {
                 _ => {}
             }
         }
-        Err(t("Select idrawcli or the Python installation containing it."))
+        Err(t(
+            "Select idrawcli or the Python installation containing it.",
+        ))
     }
 
     pub(super) fn validate(&self, action: Action) -> Result<(), String> {
