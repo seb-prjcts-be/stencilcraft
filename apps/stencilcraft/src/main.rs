@@ -115,6 +115,8 @@ mod operations;
 /// Silhouette-style Transform, Replicate, Offset, Modify and Point Editing panels.
 mod page_setup;
 mod panels;
+#[cfg(not(target_arch = "wasm32"))]
+mod pen_plot;
 mod pickers;
 mod pixscan;
 mod print_marks;
@@ -1160,6 +1162,8 @@ pub enum TopMenuAction {
     ShowPanel(WorkspacePanel),
     DirectSelectTool,
     DryRun,
+    #[cfg(not(target_arch = "wasm32"))]
+    PenPlot,
     Quit,
     /// A planned item with no command yet; its menu row is disabled.
     NotYet,
@@ -2063,6 +2067,8 @@ pub struct StencilApp {
     pub measure_line: Option<(stencilcraft_geom::Point, stencilcraft_geom::Point)>,
     /// File › Print's preview, while open.
     pub print_preview: Option<print_preview::PrintPreview>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pen_plot: pen_plot::Panel,
     /// File › Print was chosen; the next frame (which has the context) shows the preview.
     pub print_requested: bool,
     /// Whether Help → About is showing project credits.
@@ -2618,6 +2624,8 @@ impl StencilApp {
             import_error: None,
             last_shown_panel: None,
             print_preview: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            pen_plot: pen_plot::Panel::default(),
             print_requested: false,
             about_open: false,
             file_info_open: false,
@@ -4559,6 +4567,10 @@ impl StencilApp {
 
     /// Whether an application modal dialog is currently open.
     pub(crate) fn modal_open(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.pen_plot.open {
+            return true;
+        }
         self.new_doc.open
             || self.tabs.pending_close.is_some()
             || self.tabs.pending_close_all
@@ -5768,6 +5780,12 @@ impl StencilApp {
             }
             TopMenuAction::ShowPanel(panel) => self.show_panel(panel),
             TopMenuAction::DirectSelectTool => self.active_tool = ActiveTool::DirectSelect,
+            #[cfg(not(target_arch = "wasm32"))]
+            TopMenuAction::PenPlot => {
+                if !self.send.busy && !self.modal_open() {
+                    self.pen_plot.open = true;
+                }
+            }
             TopMenuAction::DryRun => {
                 // The laser program the machine will run, not the cutter outline.
                 self.show_panel(WorkspacePanel::GcodePreview);
@@ -6883,6 +6901,10 @@ impl StencilApp {
         )>,
         wake: craft_host::Wake,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.pen_plot.open {
+            return;
+        }
         if self.send.busy || jobs.is_empty() {
             return;
         }
@@ -9621,6 +9643,11 @@ impl eframe::App for StencilApp {
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         framework::close_path(ctx, || {
+            #[cfg(not(target_arch = "wasm32"))]
+            if self.pen_plot.busy() {
+                self.status = i18n::t("Stop the pen sender before closing the app.");
+                return framework::CloseDecision::Hold;
+            }
             if self.quit_confirmed || !self.any_tab_modified() {
                 framework::CloseDecision::Close
             } else {
@@ -9730,6 +9757,8 @@ impl eframe::App for StencilApp {
             self.request_print(ui.ctx());
         }
         self.print_preview_dialog(ui);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pen_dialog(ui);
         if let Some(mut menu) = self.native_menu.take() {
             menu.sync(self, ui.ctx());
             self.native_menu = Some(menu);
