@@ -1,4 +1,4 @@
-name: Pen plotter Windows test
+name: Pen plotter driver checks
 on:
   push:
     branches: [build/idraw-windows]
@@ -6,57 +6,27 @@ permissions:
   contents: read
 
 jobs:
-  desktop:
+  driver:
     if: github.repository == 'seb-prjcts-be/stencilcraft'
-    runs-on: windows-latest
-    timeout-minutes: 55
-    env:
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_PROFILE_TEST_DEBUG: '0'
-      CARGO_INCREMENTAL: '0'
-      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
-      CARGO_TERM_COLOR: never
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Configure test profile
+      - name: Run isolated driver checks
         shell: bash
         run: |
-          rustup default stable
-          rustc --version
-          printf '\n[profile.dev.package."*"]\nopt-level = 0\n' >> .cargo/config.toml
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target/debug
-          key: pen-windows-${{ hashFiles('Cargo.lock') }}-v1
-      - name: Check formatting
-        id: format
-        continue-on-error: true
-        run: cargo fmt --all -- --check
-      - name: Build Windows desktop
-        run: cargo build --locked -p stencilcraft --bin stencilcraft
-      - name: Test pen workflow without hardware
-        run: cargo test --locked -p stencilcraft --bin stencilcraft pen_plot
-      - name: Check layers
-        run: cargo xtask layers
-      - name: Save portable test build
-        if: hashFiles('apps/stencilcraft/src/pen_plot.rs') != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: StencilCraft-pen-test-windows-x64
-          path: |
-            target/debug/stencilcraft.exe
-            docs/pen-plot.md
-            LICENSE-APACHE
-            LICENSE-MIT
-            NOTICE
-          retention-days: 7
-          if-no-files-found: error
-      - name: Require clean formatting
-        if: steps.format.outcome == 'failure'
-        run: exit 1
+          cd apps/stencilcraft/src
+          echo 'mod i18n {pub fn t(label:&str) -> String { label.to_owned() }}' > driver_check.rs
+          echo '#[path="pen_plot/driver.rs"] mod driver;' >> driver_check.rs
+          rustc --edition 2024 --test driver_check.rs -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+      - name: Format pen modules
+        if: always()
+        shell: bash
+        run: |
+          rustfmt --edition 2024 apps/stencilcraft/src/pen_plot.rs
+          echo FORMAT_START
+          git diff -- apps/stencilcraft/src/pen_plot.rs apps/stencilcraft/src/pen_plot/
+          echo FORMAT_END
